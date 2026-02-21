@@ -3,10 +3,15 @@
 import { motion } from "motion/react";
 import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
-import { QRCodeSVG } from "qrcode.react";
+import dynamic from "next/dynamic";
 import { stellarHelper } from "@/lib/stellar";
 import { useAppStore } from "@/lib/store";
 import type { PageView, SendMoneyParams } from "@/components/DashboardShell";
+
+const QRCodeSVG = dynamic(
+  () => import("qrcode.react").then((mod) => mod.QRCodeSVG),
+  { ssr: false }
+);
 
 export default function MyQrPage({
   navigate,
@@ -91,7 +96,9 @@ export default function MyQrPage({
           transition={{ delay: 0.6 }}
           className="mt-8 p-4 bg-white rounded-2xl shadow-sm"
         >
-          <QRCodeSVG value={qrData} size={260} level="M" />
+          {typeof window !== "undefined" && (
+            <QRCodeSVG value={qrData} size={260} level="M" />
+          )}
         </motion.div>
 
         {/* Share button */}

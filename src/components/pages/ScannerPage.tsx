@@ -14,16 +14,18 @@ export default function ScannerPage({
   const html5QrRef = useRef<unknown>(null);
   const [error, setError] = useState<string | null>(null);
   const navigatedRef = useRef(false);
+  const isRunningRef = useRef(false);
 
   useEffect(() => {
-    let scanner: { clear: () => Promise<void>; stop: () => Promise<void> } | null = null;
+    let scanner: { clear: () => Promise<void>; stop: () => Promise<void>; isScanning: boolean } | null = null;
+    let mounted = true;
 
     (async () => {
       try {
         // Dynamic import so html5-qrcode only loads client-side
         const { Html5Qrcode } = await import("html5-qrcode");
 
-        if (!scannerRef.current) return;
+        if (!scannerRef.current || !mounted) return;
 
         const scannerId = "qr-reader";
         scannerRef.current.id = scannerId;
@@ -36,37 +38,50 @@ export default function ScannerPage({
           { facingMode: "environment" },
           { fps: 10, qrbox: { width: 200, height: 200 } },
           (decodedText: string) => {
-            if (navigatedRef.current) return;
+            if (navigatedRef.current || !mounted) return;
             navigatedRef.current = true;
-            qr.stop().catch(() => {});
+            isRunningRef.current = false;
             
-            // Try to parse JSON QR data for recipient details
-            let recipientEmail = "";
-            let recipientAddress = decodedText;
-            
-            try {
-              const parsed = JSON.parse(decodedText);
-              if (parsed.type === "stelo-payment" && parsed.address) {
-                recipientAddress = parsed.address;
-                recipientEmail = parsed.email || "";
-                toast.success(`Scanned: ${recipientEmail || "Address"}`);
+            // Stop scanner before navigating
+            qr.stop().then(() => {
+              // Try to parse JSON QR data for recipient details
+              let recipientEmail = "";
+              let recipientAddress = decodedText;
+              
+              try {
+                const parsed = JSON.parse(decodedText);
+                if (parsed.type === "stelo-payment" && parsed.address) {
+                  recipientAddress = parsed.address;
+                  recipientEmail = parsed.email || "";
+                  toast.success(`Scanned: ${recipientEmail || "Address"}`);
+                }
+              } catch {
+                // Not JSON, treat as plain Stellar address
+                toast.success("Address scanned");
               }
-            } catch {
-              // Not JSON, treat as plain Stellar address
-              toast.success("Address scanned");
-            }
-            
-            navigate("send-money", {
-              name: recipientEmail || "Scanned Address",
-              avatar: "/images/avatar-1.png",
-              qrData: recipientAddress,
+              
+              navigate("send-money", {
+                name: recipientEmail || "Scanned Address",
+                avatar: "/images/avatar-1.png",
+                qrData: recipientAddress,
+              });
+            }).catch(() => {
+              // If stop fails, still navigate
+              navigate("send-money", {
+                name: "Scanned Address",
+                avatar: "/images/avatar-1.png",
+                qrData: decodedText,
+              });
             });
           },
           () => {
             // ignore scan failures
           }
         );
+        
+        isRunningRef.current = true;
       } catch (err: unknown) {
+        if (!mounted) return;
         const msg =
           err instanceof Error ? err.message : "Camera not available";
         setError(msg);
@@ -74,7 +89,9 @@ export default function ScannerPage({
     })();
 
     return () => {
-      if (scanner) {
+      mounted = false;
+      if (scanner && isRunningRef.current) {
+        isRunningRef.current = false;
         (scanner as { stop: () => Promise<void> })
           .stop()
           .catch(() => {});
